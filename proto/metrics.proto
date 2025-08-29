@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+package devmetrics;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "devmetrics/proto";
+
+// MetricsService defines the gRPC service for handling metrics
+service MetricsService {
+    // RecordMetric records a single metric
+    rpc RecordMetric(MetricRequest) returns (MetricResponse);
+    
+    // RecordBatch records multiple metrics in a single call
+    rpc RecordBatch(BatchMetricRequest) returns (MetricResponse);
+    
+    // GetMetrics retrieves metrics based on query parameters
+    rpc GetMetrics(GetMetricsRequest) returns (GetMetricsResponse);
+    
+    // GetMetricTypes returns available metric types
+    rpc GetMetricTypes(GetMetricTypesRequest) returns (GetMetricTypesResponse);
+    
+    // Health check
+    rpc Health(HealthRequest) returns (HealthResponse);
+}
+
+// MetricRequest represents a single metric to be recorded
+message MetricRequest {
+    string type = 1;              // e.g., "pr_review_time", "build_duration"
+    double value = 2;             // Numeric value of the metric
+    map<string, string> labels = 3; // Key-value labels (repo, author, etc.)
+    google.protobuf.Timestamp timestamp = 4; // When the metric occurred
+    string source = 5;            // Source system (github, jenkins, etc.)
+    string team = 6;              // Team identifier
+    string project = 7;           // Project identifier
+}
+
+// BatchMetricRequest for bulk metric recording
+message BatchMetricRequest {
+    repeated MetricRequest metrics = 1;
+    string batch_id = 2;          // Optional batch identifier
+}
+
+// MetricResponse for recording operations
+message MetricResponse {
+    bool success = 1;
+    string message = 2;
+    int32 metrics_recorded = 3;   // Number of metrics successfully recorded
+    repeated string errors = 4;   // Any errors that occurred
+}
+
+// GetMetricsRequest for querying metrics
+message GetMetricsRequest {
+    repeated string metric_types = 1;  // Filter by metric types
+    map<string, string> labels = 2;    // Filter by labels
+    google.protobuf.Timestamp start_time = 3; // Time range start
+    google.protobuf.Timestamp end_time = 4;   // Time range end
+    int32 limit = 5;                   // Maximum number of results
+    string aggregation = 6;            // avg, sum, count, max, min
+    string group_by = 7;               // Group results by label key
+}
+
+// GetMetricsResponse returns queried metrics
+message GetMetricsResponse {
+    repeated Metric metrics = 1;
+    int32 total_count = 2;
+    string next_page_token = 3;
+}
+
+// Metric represents a stored metric with metadata
+message Metric {
+    string id = 1;
+    string type = 2;
+    double value = 3;
+    map<string, string> labels = 4;
+    google.protobuf.Timestamp timestamp = 5;
+    string source = 6;
+    string team = 7;
+    string project = 8;
+}
+
+// GetMetricTypesRequest for available metric types
+message GetMetricTypesRequest {}
+
+// GetMetricTypesResponse returns available metric types
+message GetMetricTypesResponse {
+    repeated MetricType metric_types = 1;
+}
+
+// MetricType describes a type of metric
+message MetricType {
+    string name = 1;              // Metric type name
+    string description = 2;       // Human-readable description
+    string unit = 3;              // Unit of measurement (seconds, count, etc.)
+    repeated string common_labels = 4; // Common label keys for this type
+}
+
+// Health check messages
+message HealthRequest {}
+
+message HealthResponse {
+    bool healthy = 1;
+    string status = 2;
+    map<string, string> details = 3;
+}
+
+// GitHub-specific metric types
+enum GitHubMetricType {
+    GITHUB_METRIC_TYPE_UNSPECIFIED = 0;
+    PR_REVIEW_TIME = 1;           // Time from PR creation to first review
+    PR_MERGE_TIME = 2;            // Time from PR creation to merge
+    COMMIT_FREQUENCY = 3;         // Commits per day/week
+    ISSUE_RESOLUTION_TIME = 4;    // Time to close issues
+    CODE_REVIEW_COMMENTS = 5;     // Number of review comments
+    PR_SIZE = 6;                  // Lines changed in PR
+}
+
+// CI/CD-specific metric types  
+enum CICDMetricType {
+    CICD_METRIC_TYPE_UNSPECIFIED = 0;
+    BUILD_DURATION = 1;           // Time to complete build
+    TEST_DURATION = 2;            // Time to run tests
+    DEPLOYMENT_FREQUENCY = 3;     // Deployments per time period
+    FAILURE_RATE = 4;             // Build/test failure percentage
+    RECOVERY_TIME = 5;            // Time to recover from failures
+}

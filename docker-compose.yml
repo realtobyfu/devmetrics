@@ -1,0 +1,119 @@
+version: '3.8'
+
+services:
+  # Metrics Aggregator Service
+  aggregator:
+    build:
+      context: .
+      dockerfile: Dockerfile.aggregator
+    ports:
+      - "50051:50051"  # gRPC
+      - "8080:8080"    # HTTP (health, metrics)
+    environment:
+      - GRPC_PORT=50051
+      - HTTP_PORT=8080
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - devmetrics
+    restart: unless-stopped
+
+  # GitHub Collector
+  github-collector:
+    build:
+      context: .
+      dockerfile: Dockerfile.github-collector
+    environment:
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REPOS=${GITHUB_REPOS}
+      - POLL_INTERVAL=15m
+      - METRICS_AGGREGATOR_ADDR=aggregator:50051
+    depends_on:
+      aggregator:
+        condition: service_healthy
+    networks:
+      - devmetrics
+    restart: unless-stopped
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+      - '--web.enable-admin-api'
+    networks:
+      - devmetrics
+    restart: unless-stopped
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_INSTALL_PLUGINS=grafana-clock-panel,grafana-simple-json-datasource
+    networks:
+      - devmetrics
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+  # Redis (optional - for production storage)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - devmetrics
+    restart: unless-stopped
+
+  # Webhook Receiver (for CI/CD integrations)
+  webhook-receiver:
+    build:
+      context: .
+      dockerfile: Dockerfile.webhook-receiver
+    ports:
+      - "8090:8090"
+    environment:
+      - PORT=8090
+      - METRICS_AGGREGATOR_ADDR=aggregator:50051
+    depends_on:
+      aggregator:
+        condition: service_healthy
+    networks:
+      - devmetrics
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  redis_data:
+
+networks:
+  devmetrics:
+    driver: bridge

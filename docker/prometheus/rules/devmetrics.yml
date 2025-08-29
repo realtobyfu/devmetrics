@@ -1,0 +1,100 @@
+groups:
+  - name: devmetrics.rules
+    rules:
+      # Build Success Rate (percentage)
+      - record: devmetrics:build_success_rate_percentage
+        expr: |
+          (
+            sum(rate(devmetrics_build_success_rate[5m])) by (project, branch) * 100
+          )
+
+      # Average PR Review Time (last 24h)
+      - record: devmetrics:avg_pr_review_time_24h
+        expr: |
+          (
+            sum(devmetrics_pr_review_time_seconds) by (repo, team) / 
+            count(devmetrics_pr_review_time_seconds) by (repo, team)
+          )
+
+      # Daily Commit Frequency
+      - record: devmetrics:daily_commit_frequency
+        expr: |
+          (
+            sum(increase(devmetrics_commits_total[1d])) by (repo, author)
+          )
+
+      # Build Duration P95
+      - record: devmetrics:build_duration_p95
+        expr: |
+          (
+            histogram_quantile(0.95, 
+              sum(rate(devmetrics_build_duration_seconds_bucket[5m])) by (le, project)
+            )
+          )
+
+      # Average Issue Resolution Time
+      - record: devmetrics:avg_issue_resolution_time
+        expr: |
+          (
+            sum(devmetrics_issue_resolution_time_seconds) by (repo, assignee) /
+            count(devmetrics_issue_resolution_time_seconds) by (repo, assignee)
+          )
+
+      # Deployment Frequency (per day)
+      - record: devmetrics:deployment_frequency_daily
+        expr: |
+          (
+            sum(increase(devmetrics_deployments_total[1d])) by (environment, service, team)
+          )
+
+  - name: devmetrics.alerts
+    rules:
+      # High Build Failure Rate
+      - alert: HighBuildFailureRate
+        expr: devmetrics:build_success_rate_percentage < 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High build failure rate detected"
+          description: "Build success rate for {{ $labels.project }}/{{ $labels.branch }} is {{ $value }}%"
+
+      # Long PR Review Time
+      - alert: LongPRReviewTime
+        expr: devmetrics:avg_pr_review_time_24h > 86400  # 24 hours in seconds
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PR review time is too long"
+          description: "Average PR review time for {{ $labels.repo }} is {{ $value | humanizeDuration }}"
+
+      # Low Deployment Frequency
+      - alert: LowDeploymentFrequency
+        expr: devmetrics:deployment_frequency_daily < 1
+        for: 2d
+        labels:
+          severity: info
+        annotations:
+          summary: "Low deployment frequency"
+          description: "{{ $labels.service }} in {{ $labels.environment }} hasn't been deployed in 2 days"
+
+      # DevMetrics Service Down
+      - alert: DevMetricsServiceDown
+        expr: up{job="devmetrics-aggregator"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DevMetrics aggregator is down"
+          description: "DevMetrics aggregator service has been down for more than 1 minute"
+
+      # High Storage Errors
+      - alert: HighStorageErrorRate
+        expr: rate(devmetrics_storage_errors_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High storage error rate"
+          description: "DevMetrics is experiencing {{ $value }} storage errors per second"
